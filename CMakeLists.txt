@@ -31,7 +31,9 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 set(SVS_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
-set(SVS_VERSION "1.8")
+set(SVS_VERSION "1.10")
+# where Help > Check for updates asks for the newest release (src/app/update.h)
+set(SVS_UPDATE_REPO "masonasons/SingingVoiceStudio" CACHE STRING "the GitHub repository whose releases are checked for updates")
 
 # -- VocalWriter's engine ----------------------------------------------------
 #
@@ -65,7 +67,7 @@ endif()
 # itself, so a Mac goes without it. TruVoice is not built on a Mac yet:
 # OpenTV lays its tables out (tools/gen_data.py) for the object files of
 # Windows' toolchain.
-set(SVS_DEFAULT_ENGINES "dectalk;ssi263;microsoft;macintalk;sharpvox;bestspeech;prose")
+set(SVS_DEFAULT_ENGINES "dectalk;ssi263;microsoft;macintalk;sharpvox;bestspeech;prose;tgspeechbox")
 if(NOT APPLE)
   list(APPEND SVS_DEFAULT_ENGINES eloquence truvoice)
 endif()
@@ -77,7 +79,9 @@ if(SVS_ENGINES STREQUAL "dectalk;ssi263;microsoft" OR SVS_ENGINES STREQUAL "dect
    OR SVS_ENGINES STREQUAL "dectalk;ssi263;microsoft;macintalk;sharpvox"
    OR SVS_ENGINES STREQUAL "dectalk;ssi263;microsoft;macintalk;sharpvox;bestspeech"
    OR SVS_ENGINES STREQUAL "dectalk;ssi263;microsoft;macintalk;sharpvox;bestspeech;eloquence"
-   OR SVS_ENGINES STREQUAL "dectalk;ssi263;microsoft;macintalk;sharpvox;bestspeech;prose;eloquence")
+   OR SVS_ENGINES STREQUAL "dectalk;ssi263;microsoft;macintalk;sharpvox;bestspeech;prose"
+   OR SVS_ENGINES STREQUAL "dectalk;ssi263;microsoft;macintalk;sharpvox;bestspeech;prose;eloquence"
+   OR SVS_ENGINES STREQUAL "dectalk;ssi263;microsoft;macintalk;sharpvox;bestspeech;prose;eloquence;truvoice")
   set(SVS_ENGINES "${SVS_DEFAULT_ENGINES}" CACHE STRING "the engines to build in" FORCE)
 endif()
 set(SVS_ENGINE_LIBS)
@@ -134,6 +138,8 @@ if(WIN32)
   set(wxUSE_LIBJPEG OFF CACHE INTERNAL "")
   set(wxUSE_LIBTIFF OFF CACHE INTERNAL "")
   set(wxUSE_LIBWEBP OFF CACHE INTERNAL "")
+  # what the updater reaches GitHub through (src/app/update.cpp): WinHTTP
+  set(wxUSE_WEBREQUEST ON CACHE INTERNAL "")
   FetchContent_MakeAvailable(wxWidgets)
 else()
   # scripts/build_mac.sh builds a static wxWidgets into build-deps/wx; one
@@ -145,10 +151,17 @@ else()
   if(NOT WX_CONFIG)
     message(FATAL_ERROR "wx-config not found: run scripts/build_mac.sh, which builds wxWidgets")
   endif()
-  execute_process(COMMAND ${WX_CONFIG} --static=yes --cxxflags
-                  OUTPUT_VARIABLE WX_CXXFLAGS OUTPUT_STRIP_TRAILING_WHITESPACE)
-  execute_process(COMMAND ${WX_CONFIG} --static=yes --libs core,base
-                  OUTPUT_VARIABLE WX_LIBS OUTPUT_STRIP_TRAILING_WHITESPACE)
+  if(APPLE)
+    execute_process(COMMAND ${WX_CONFIG} --static=yes --cxxflags
+                    OUTPUT_VARIABLE WX_CXXFLAGS OUTPUT_STRIP_TRAILING_WHITESPACE)
+    execute_process(COMMAND ${WX_CONFIG} --static=yes --libs core,base,net
+                    OUTPUT_VARIABLE WX_LIBS OUTPUT_STRIP_TRAILING_WHITESPACE)
+  else()
+    execute_process(COMMAND ${WX_CONFIG} --cxxflags
+                    OUTPUT_VARIABLE WX_CXXFLAGS OUTPUT_STRIP_TRAILING_WHITESPACE)
+    execute_process(COMMAND ${WX_CONFIG} --libs core,base,net
+                    OUTPUT_VARIABLE WX_LIBS OUTPUT_STRIP_TRAILING_WHITESPACE)
+  endif()
   separate_arguments(WX_CXXFLAGS UNIX_COMMAND "${WX_CXXFLAGS}")
   separate_arguments(WX_LIBS_SPLIT UNIX_COMMAND "${WX_LIBS}")
   # "-framework X" is one argument to the linker, not two
@@ -227,6 +240,9 @@ if(WIN32)
 elseif(APPLE)
   target_link_libraries(svs_core PUBLIC "-framework CoreAudio" "-framework AudioToolbox"
                         "-framework CoreFoundation" "-framework Foundation")
+elseif(UNIX)
+  find_package(Threads REQUIRED)
+  target_link_libraries(svs_core PUBLIC ${CMAKE_DL_LIBS} Threads::Threads m)
 endif()
 
 set(APP_SOURCES
@@ -235,13 +251,27 @@ set(APP_SOURCES
   src/app/studio.cpp
   src/app/dialogs.cpp
   src/app/widgets.cpp
+  src/app/sounds.cpp
   src/app/worker.cpp
   src/app/crash.cpp
+  src/app/update.cpp
 )
+# the version the updater compares with the newest release's, and where it
+# asks; on this file alone, so a new version recompiles only it
+set_property(SOURCE src/app/update.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+             SVS_VERSION="${SVS_VERSION}" SVS_UPDATE_REPO="${SVS_UPDATE_REPO}")
 if(APPLE)
   list(APPEND APP_SOURCES src/app/announce_mac.mm)
+elseif(UNIX)
+  # what Orca is told goes through GTK's ATK objects, which wxWidgets does not
+  # reach (announce_gtk.cpp, widgets.cpp): libgtk-3-dev, or gtk3-devel
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(GTK3 REQUIRED IMPORTED_TARGET gtk+-3.0)
+  list(APPEND APP_SOURCES src/app/announce_gtk.cpp)
 else()
   list(APPEND APP_SOURCES src/app/announce.cpp)
+endif()
+if(WIN32)
   # the manifest for the common controls (v6) and DPI awareness: see app.rc
   enable_language(RC)
   list(APPEND APP_SOURCES src/app/app.rc)
@@ -269,7 +299,7 @@ function(svs_executable name console)
   if(WIN32)
     # where svs_version.h is written, for src/app/version.rc
     target_include_directories(${name} PRIVATE ${CMAKE_BINARY_DIR})
-    target_link_libraries(${name} PRIVATE svs_core wx::core wx::base)
+    target_link_libraries(${name} PRIVATE svs_core wx::net wx::core wx::base)
     target_link_options(${name} PRIVATE -static -static-libgcc -static-libstdc++)
     # where every function landed, so that a crash report's module+offset
     # lines can be traced to code (see src/app/crash.h)
@@ -287,6 +317,12 @@ function(svs_executable name console)
     target_link_libraries(${name} PRIVATE "-framework AppKit")
     # a release keeps no debug map or local symbols in the executable
     target_link_options(${name} PRIVATE $<$<CONFIG:Release>:-Wl,-S> $<$<CONFIG:Release>:-Wl,-x>)
+    if(console)
+      target_compile_definitions(${name} PRIVATE SVS_CONSOLE=1)
+    endif()
+  elseif(UNIX)
+    target_compile_options(${name} PRIVATE ${WX_CXXFLAGS})
+    target_link_libraries(${name} PRIVATE svs_core ${WX_LIBS} PkgConfig::GTK3)
     if(console)
       target_compile_definitions(${name} PRIVATE SVS_CONSOLE=1)
     endif()

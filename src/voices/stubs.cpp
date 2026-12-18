@@ -57,9 +57,9 @@ void set_macintalk_folder(const std::string &) {}
 #ifndef SVS_HAVE_SHARPVOX
 std::unique_ptr<Family> make_sharpvox_family() {
     const char *names[] = {"Paul", "Beth", "Chris", "Deborah", "Jack", "Jess",
-                           "John", "Matt", "Pirate", "Tommy", "Whisper"};
+                           "John", "Matt", "Pirate", "Tommy", "Whisper", "Dan"};
     std::vector<VoiceEntry> v;
-    for (int i = 0; i < 11; ++i) v.push_back({kSharpVoxBase + i, std::string("SharpVox ") + names[i]});
+    for (int i = 0; i < 12; ++i) v.push_back({kSharpVoxBase + i, std::string("SharpVox ") + names[i]});
     return std::make_unique<Absent>("SharpVox", v);
 }
 #endif
@@ -93,10 +93,20 @@ std::unique_ptr<Family> make_prose_family() {
 #ifndef SVS_HAVE_TRUVOICE
 std::unique_ptr<Family> make_truvoice_family() {
     const char *names[] = {"Peter", "Sidney", "Eager Eddie", "Deep Douglas", "Biff", "Grandpa Amos",
-                           "Melvin", "Alex", "Wanda", "Julia", "Frank"};
+                           "Melvin", "Alex", "Wanda", "Julia", "Frank", "Kit",
+                           "Harry", "Johnny", "Rita", "Timmy", "Wendy"};
     std::vector<VoiceEntry> v;
-    for (int i = 0; i < 11; ++i) v.push_back({kTruVoiceBase + i, std::string("TruVoice ") + names[i]});
+    for (int i = 0; i < 17; ++i) v.push_back({kTruVoiceBase + i, std::string("TruVoice ") + names[i]});
     return std::make_unique<Absent>("TruVoice", v);
+}
+#endif
+
+#ifndef SVS_HAVE_TGSPEECHBOX
+std::unique_ptr<Family> make_tgspeechbox_family() {
+    const char *names[] = {"Adam", "Benjamin", "Caleb", "David", "Robert", "Beth", "Bobby"};
+    std::vector<VoiceEntry> v;
+    for (int i = 0; i < 7; ++i) v.push_back({kTgSpeechBoxBase + i, std::string("TGSpeechBox ") + names[i]});
+    return std::make_unique<Absent>("TGSpeechBox", v);
 }
 #endif
 

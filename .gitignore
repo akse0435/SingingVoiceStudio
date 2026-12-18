@@ -1,5 +1,6 @@
 /build/
 /build-tests/
+/build-upd/
 /dist/
 *.wav
 /build-deps/

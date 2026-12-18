@@ -134,6 +134,8 @@ class App : public wxApp {
 public:
     explicit App(std::string file) : file_(std::move(file)) {}
     bool OnInit() override {
+        svs::read_message_boxes();
+        svs::centre_windows();
 #ifndef __WXMSW__
         running_ = std::make_unique<wxSingleInstanceChecker>();
         if (running_->Create("SingingVoiceStudio-" + wxGetUserId()) && running_->IsAnotherRunning()) {

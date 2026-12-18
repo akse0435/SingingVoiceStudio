@@ -35,6 +35,7 @@
 #                 the .sdf files beside them, from a Windows machine)
 #   SSI-263       nothing: its phoneme ROM is compiled in
 #   SharpVox      nothing: it is compiled in and has no data
+#   TGSpeechBox   nothing: its US English is compiled in
 #   BeSTspeech    nothing: its tables are compiled in
 #   Prose 2000    nothing: its ROM's data is compiled in
 #
@@ -87,7 +88,10 @@ done
 # -- 1. wxWidgets, statically, once per pin ---------------------------------------
 [ -n "$WX_COMMIT" ] || die "no wxWidgets GIT_TAG commit found in CMakeLists.txt"
 WX=$ROOT/build-deps/wx
-if [ ! -x "$WX/bin/wx-config" ] || [ "$(cat "$WX/.commit" 2>/dev/null)" != "$WX_COMMIT" ]; then
+# the commit and how it is configured: a wxWidgets built before the updater
+# has no web requests, and is built again
+WX_KEY="$WX_COMMIT webrequest"
+if [ ! -x "$WX/bin/wx-config" ] || [ "$(cat "$WX/.commit" 2>/dev/null)" != "$WX_KEY" ]; then
     say "building wxWidgets $WX_COMMIT (master) into build-deps/wx"
     mkdir -p "$ROOT/build-deps"
     cd "$ROOT/build-deps"
@@ -99,17 +103,19 @@ if [ ! -x "$WX/bin/wx-config" ] || [ "$(cat "$WX/.commit" 2>/dev/null)" != "$WX_
     # pcre, png, zlib, expat and the rest are submodules in a checkout
     git -C wxWidgets submodule update -q --init --recursive || die "could not fetch wxWidgets' submodules"
     rm -rf wx-build "$WX" && mkdir -p wx-build && cd wx-build
-    # only what the program uses, every library built in, nothing from Homebrew
+    # only what the program uses, every library built in, nothing from Homebrew;
+    # the updater's web requests go through the system's NSURLSession
     "../wxWidgets/configure" --prefix="$WX" --disable-shared \
         --with-osx_cocoa --with-macosx-version-min=$MIN --disable-sys-libs \
         --with-libpng=builtin --with-libjpeg=builtin --with-libtiff=builtin --with-zlib=builtin \
         --with-expat=builtin --with-regex=builtin --without-liblzma \
+        --enable-webrequest --without-libcurl \
         --disable-webview --disable-mediactrl --disable-stc --disable-html --disable-richtext \
         --disable-propgrid --disable-ribbon --disable-aui --disable-xrc --disable-debug \
         --disable-tests > configure.log 2>&1 || die "wxWidgets did not configure: see build-deps/wx-build/configure.log"
     make -j"$(sysctl -n hw.ncpu)" > make.log 2>&1 || die "wxWidgets did not build: see build-deps/wx-build/make.log"
     make install > install.log 2>&1
-    echo "$WX_COMMIT" > "$WX/.commit"
+    echo "$WX_KEY" > "$WX/.commit"
     cd "$ROOT"
 fi
 
@@ -188,6 +194,7 @@ put_if third_party/ssi263-speech/LICENSE "$RES/licenses/SSI-263.txt"
 put_if third_party/ssi263-speech/third_party/casso/LICENSE "$RES/licenses/SSI-263 Casso.txt"
 put_if third_party/ms-sam-mike-mary-decomp/LICENSE "$RES/licenses/Microsoft Sam reconstruction.txt"
 put_if third_party/SharpVoxTTS/LICENSE "$RES/licenses/SharpVox.txt"
+put_if third_party/TGSpeechBox/LICENSE "$RES/licenses/TGSpeechBox.txt"
 put_if third_party/openbst/LICENSE "$RES/licenses/openbst (BeSTspeech).txt"
 put_if engine/README.md "$RES/licenses/VocalWriterC README.md"
 cat > "$RES/DATA-NOTICE.txt" <<'EOF'
@@ -204,7 +211,7 @@ say "checking the engines from the new bundle"
 # only the bundle itself counts: not the source tree the program was built from
 STATUS=$(SVS_ONLY_BESIDE=1 "$APP/Contents/MacOS/svs" --version 2>&1)
 echo "$STATUS" | sed 's/^/   /'
-echo "$STATUS" | grep -E '^(VocalWriter|DECtalk|SSI-263|Microsoft|SharpVox|BeSTspeech|Prose 2000|GM Soundbank): ' | grep -v 'voices ready' | while read -r line; do
+echo "$STATUS" | grep -E '^(VocalWriter|DECtalk|SSI-263|Microsoft|SharpVox|TGSpeechBox|BeSTspeech|Prose 2000|GM Soundbank): ' | grep -v 'voices ready' | while read -r line; do
     warn "engine not ready: $line"
 done
 TMP=$(mktemp -d)
@@ -217,7 +224,7 @@ EOF
 # (on a machine that has none) leaves Fred out with SVS_CHECK_VOICES.
 OLDIFS=$IFS
 IFS='|'
-for voice in ${SVS_CHECK_VOICES:-Robert|DECtalk Betty|SSI-263 Standard|Microsoft Sam|SharpVox Paul|BeSTspeech 1|Prose 2000 1|MacinTalk Fred}; do
+for voice in ${SVS_CHECK_VOICES:-Robert|DECtalk Betty|SSI-263 Standard|Microsoft Sam|SharpVox Paul|TGSpeechBox Adam|BeSTspeech 1|Prose 2000 1|MacinTalk Fred}; do
     IFS=$OLDIFS
     if SVS_ONLY_BESIDE=1 "$APP/Contents/MacOS/svs" "$TMP/check.vws" -o "$TMP/check.wav" --voice "$voice" > "$TMP/render.log" 2>&1 \
        && [ "$(stat -f %z "$TMP/check.wav")" -gt 40000 ]; then
@@ -304,9 +311,10 @@ if [ "$DMG" = 1 ]; then
     cat > "$STAGE/Read Me.txt" <<EOF
 Singing Voice Studio for macOS ($ARCH, macOS $MIN or later)
 
-Drag Singing Voice Studio to Applications and open it. It sings with
+Drag Singing Voice Studio to Applications and open it.
+It sings with TGSpeechBox (7 voices),
 VocalWriter 2.0 (87 voices), DECtalk (10), the SSI-263 (4), Microsoft
-Sam, Mike and Mary (33, with the SAPI 4 voice modes), SharpVox (11),
+Sam, Mike and Mary (33, with the SAPI 4 voice modes), SharpVox (12),
 BeSTspeech (6) and the Prose 2000 (3). Every engine's data is
 inside the application; see DATA-NOTICE.txt and the licenses folder in
 Contents/Resources.
